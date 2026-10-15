@@ -4,13 +4,13 @@
 # Then follows the logic to generate a readable CSV.
 #
 # Usage:
-#   .\Convert-StationCsv.ps1 -CsvPath "station20260528free.csv" -CsvPriority "station_priority.csv"
+#   .\Convert-StationCsv.ps1 -CsvPath "station20260528free.csv" -PatchCsvPath "station_patch.csv"
 #
 # Output: station_data_xyz.bin and station_readable_xyz.csv in the current directory.
 
 param(
     [Parameter(Mandatory=$false)][string]$CsvPath = "station20260528free.csv",
-    [Parameter(Mandatory=$false)][string]$CsvPriority = "station_priority.csv"
+    [Parameter(Mandatory=$false)][string]$PatchCsvPath = "station_patch.csv"
 )
 
 Set-StrictMode -Version Latest
@@ -82,19 +82,19 @@ $parser.Close()
 # 打印读取完成后的集合长度
 Write-Host "Raw Rows  : $($allMap.Count)"
 
-# ── 3. Priority CSV (Second Independent Read) ───────────────
-$priorityMap = @{}
+# ── 3. Patch CSV (Second Independent Read) ───────────────
+$patchMap = @{}
 
 # ── 路径健壮性处理 ──────────────────────────────────────────────
-$finalPriority = [System.IO.Path]::GetFullPath($CsvPriority)
+$finalPatchPath = [System.IO.Path]::GetFullPath($PatchCsvPath)
 # 如果解析出的绝对路径不存在，则尝试在当前目录下查找
-if (-not (Test-Path $finalPriority)) {
-    $finalPriority = Join-Path (Get-Location) $CsvPriority
+if (-not (Test-Path $finalPatchPath)) {
+    $finalPatchPath = Join-Path (Get-Location) $PatchCsvPath
 }
-if (-not (Test-Path $finalPriority)) {
-    Write-Warning "无优先 CSV 文件: $CsvPriority (尝试路径: $finalPriority)`n忽略优先 CSV 文件继续处理或使用 -CsvPriority 参数指定文件"
+if (-not (Test-Path $finalPatchPath)) {
+    Write-Warning "无修订 CSV 文件: $PatchCsvPath (尝试路径: $finalPatchPath)`n忽略修订 CSV 文件继续处理或使用 -PatchCsvPath 参数指定文件"
 } else {
-    $pParser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($finalPriority, [System.Text.Encoding]::UTF8)
+    $pParser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($finalPatchPath, [System.Text.Encoding]::UTF8)
     $pParser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
     $pParser.SetDelimiters(",")
     $pParser.HasFieldsEnclosedInQuotes = $true
@@ -119,7 +119,7 @@ if (-not (Test-Path $finalPriority)) {
         $pFields = $pParser.ReadFields()
         $pCd = $pFields[$pIdxCd].Trim()
         if ($pCd) {
-            $priorityMap[$pCd] = [PSCustomObject]@{
+            $patchMap[$pCd] = [PSCustomObject]@{
                 station_cd = $pCd
                 station_g_cd = if ($pIdxGcd -ge 0) { $pFields[$pIdxGcd].Trim() } else { "" }
                 station_name = if ($pIdxName -ge 0) { $pFields[$pIdxName].Trim() } else { "" }
@@ -133,11 +133,11 @@ if (-not (Test-Path $finalPriority)) {
 }
 
 # 打印读取完成后的集合长度
-Write-Host "Priority  : $($priorityMap.Count)"
+Write-Host "Patch     : $($patchMap.Count)"
 
 # ── 4. Apply Overrides (After BOTH are loaded) ───────────────────
-foreach ($cd in $priorityMap.Keys) {
-    $patch = $priorityMap[$cd]
+foreach ($cd in $patchMap.Keys) {
+    $patch = $patchMap[$cd]
     if ($allMap.ContainsKey($cd)) {
         # 如果 allMap 已存在该 Key，执行字段覆盖
         $rowObj = $allMap[$cd]

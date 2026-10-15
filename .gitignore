@@ -13,4 +13,4 @@
 !*.ps1
 
 # 显式允许提交指定的单个 CSV 配置文件
-!station_priority.csv
+!station_patch.csv

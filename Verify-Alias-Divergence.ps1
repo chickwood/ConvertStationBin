@@ -4,7 +4,7 @@ param (
     [Parameter(Mandatory=$false)][string]$ExtraFile = "ExtraEntries.txt"
 )
 
-$CsvPriority = "station_priority.csv"
+$PatchCsvPath = "station_patch.csv"
 
 # ── 路径健壮性处理 ──────────────────────────────────────────────
 $finalPath = [System.IO.Path]::GetFullPath($CsvPath)
@@ -15,21 +15,21 @@ if (-not (Test-Path $finalPath)) {
 }
 
 if (-not (Test-Path $finalPath)) {
-    Write-Error "找不到CSV文件: $CsvPath (尝试路径: $finalPath)"
+    Write-Error "找不到 CSV 文件: $CsvPath (尝试路径: $finalPath)"
     exit
 }
 # ────────────────────────────────────────────────────────────────
 
 # ── 路径健壮性处理 ──────────────────────────────────────────────
-$finalPriority = [System.IO.Path]::GetFullPath($CsvPriority)
+$finalPatchPath = [System.IO.Path]::GetFullPath($PatchCsvPath)
 
 # 如果解析出的绝对路径不存在，则尝试在当前目录下查找
-if (-not (Test-Path $finalPriority)) {
-    $finalPriority = Join-Path (Get-Location) $CsvPriority
+if (-not (Test-Path $finalPatchPath)) {
+    $finalPatchPath = Join-Path (Get-Location) $PatchCsvPath
 }
 
-if (-not (Test-Path $finalPriority)) {
-    Write-Error "无优先CSV文件: $CsvPriority (尝试路径: $finalPriority)"
+if (-not (Test-Path $finalPatchPath)) {
+    Write-Error "无修订 CSV 文件: $PatchCsvPath (尝试路径: $finalPatchPath)"
 }
 # ────────────────────────────────────────────────────────────────
 
@@ -45,17 +45,17 @@ function Get-NormalizedName ($name) {
 $data = Import-Csv -Path $finalPath -Encoding UTF8
 
 # ── 数据修正与覆盖逻辑 (数据B 覆盖 数据A) ────────────────────────
-if (Test-Path $finalPriority) {
-    $priorityData = Import-Csv -Path $finalPriority -Encoding UTF8
-    $priorityMap = @{}
-    foreach ($row in $priorityData) {
-        if ($row.station_cd) { $priorityMap[$row.station_cd.Trim()] = $row }
+if (Test-Path $finalPatchPath) {
+    $patchData = Import-Csv -Path $finalPatchPath -Encoding UTF8
+    $patchMap = @{}
+    foreach ($row in $patchData) {
+        if ($row.station_cd) { $patchMap[$row.station_cd.Trim()] = $row }
     }
 
     foreach ($item in $data) {
         $cd = $item.station_cd.Trim()
-        if ($priorityMap.ContainsKey($cd)) {
-            $patch = $priorityMap[$cd]
+        if ($patchMap.ContainsKey($cd)) {
+            $patch = $patchMap[$cd]
             if (-not [string]::IsNullOrWhiteSpace($patch.station_g_cd)) { $item.station_g_cd = $patch.station_g_cd.Trim() }
             if (-not [string]::IsNullOrWhiteSpace($patch.station_name)) { $item.station_name = $patch.station_name.Trim() }
             if (-not [string]::IsNullOrWhiteSpace($patch.lon)) { $item.lon = $patch.lon.Trim() }
@@ -83,7 +83,7 @@ foreach ($g in $groups) {
     # 寻找基准站
     $mainEntry = $g.Group | Where-Object { $_.station_cd -eq $gcd } | Select-Object -First 1
     if (-not $mainEntry) {
-        Write-Error "组CD不存在对应车站CD可能是被删除的新干线车站 $gcd "
+        Write-Error "组 CD 不存在对应车站 CD 可能是被删除的新干线车站 $gcd "
         $mainEntry = $g.Group[0]
     }
 
