@@ -101,10 +101,10 @@ $nameStr = [System.Text.Encoding]::UTF8.GetString($bytes, $nameDataBase + $nameS
     GCD_Name = $nameStr
     Lat      = $lat
     Lon      = $lon
-    X        = $x  
-	Y        = $y  
-	Z        = $z  
-	Left     = $l  
-	Right    = $r  
-	IsLeaf   = $isLeaf
+    X        = $x
+    Y        = $y
+    Z        = $z
+    Left     = $l
+    Right    = $r
+    IsLeaf   = $isLeaf
 } | Format-List

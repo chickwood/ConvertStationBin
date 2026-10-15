@@ -84,7 +84,6 @@ Write-Host "Raw Rows  : $($allMap.Count)"
 
 # ── 3. Priority CSV (Second Independent Read) ───────────────
 $priorityMap = @{}
-$STATUS_DEL = 9
 
 # ── 路径健壮性处理 ──────────────────────────────────────────────
 $finalPriority = [System.IO.Path]::GetFullPath($CsvPriority)

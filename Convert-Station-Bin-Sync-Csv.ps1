@@ -10,7 +10,7 @@
 
 param(
     [Parameter(Mandatory=$false)][string]$CsvPath = "station20260409free.csv",
-	[Parameter(Mandatory=$false)][string]$CsvPriority = "station_priority.csv"
+    [Parameter(Mandatory=$false)][string]$CsvPriority = "station_priority.csv"
 )
 
 Set-StrictMode -Version Latest
@@ -24,8 +24,7 @@ if (-not (Test-Path $finalPath)) {
     $finalPath = Join-Path (Get-Location) $CsvPath
 }
 if (-not (Test-Path $finalPath)) {
-    Write-Error "找不到 CSV 文件: $CsvPath (尝试路径: $finalPath)"
-    Write-Error "退出"
+    Write-Error "找不到 CSV 文件: $CsvPath (尝试路径: $finalPath)`n使用 -CsvPath 参数指定文件"
     exit
 }
 # ────────────────────────────────────────────────────────────────
@@ -34,10 +33,10 @@ $tsMatch = [regex]::Match($fileName, '\d{8}')
 $date = if ($tsMatch.Success) { [uint32]$tsMatch.Value } else { [uint32]0 }
 Write-Host "Date      : $date"
 
-# ── 2. Parse Main CSV (First Independent Read) ──────────────────
 # 加载 .NET 文本解析库
 Add-Type -AssemblyName "Microsoft.VisualBasic"
 
+# ── 2. Parse Main CSV (First Independent Read) ──────────────────
 $allRows = New-Object System.Collections.Generic.List[PSObject]
 
 $parser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($finalPath, [System.Text.Encoding]::UTF8)
@@ -57,8 +56,8 @@ function Col([string]$name) {
 $iCd = Col 'station_cd'
 $iGcd = Col 'station_g_cd'
 $iName = Col 'station_name'
-$iLat = Col 'lat'
 $iLon = Col 'lon'
+$iLat = Col 'lat'
 $iStatus = Col 'e_status'
 
 while (-not $parser.EndOfData) {
@@ -67,12 +66,14 @@ while (-not $parser.EndOfData) {
     # 仅当 e_status 字段完全为空时才跳过
     if ($iStatus -ge 0 -and $row[$iStatus].Trim() -eq '') { continue }
 
+    $cd = $row[$iCd].Trim()
     $allRows.Add([PSCustomObject]@{
-        station_cd = $row[$iCd].Trim()
+        station_cd = $cd
         station_g_cd = $row[$iGcd].Trim()
         station_name = $row[$iName].Trim()
         lon = $row[$iLon].Trim()
         lat = $row[$iLat].Trim()
+        status = $row[$iStatus].Trim()
     })
 }
 $parser.Close()
@@ -90,8 +91,7 @@ if (-not (Test-Path $finalPriority)) {
     $finalPriority = Join-Path (Get-Location) $CsvPriority
 }
 if (-not (Test-Path $finalPriority)) {
-    Write-Error "无优先 CSV 文件: $CsvPriority (尝试路径: $finalPriority)"
-    Write-Error "忽略优先 CSV 文件继续处理"
+    Write-Warning "无优先 CSV 文件: $CsvPriority (尝试路径: $finalPriority)`n忽略优先 CSV 文件继续处理或使用 -CsvPriority 参数指定文件"
 } else {
     $pParser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($finalPriority, [System.Text.Encoding]::UTF8)
     $pParser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
@@ -100,7 +100,7 @@ if (-not (Test-Path $finalPriority)) {
 
     $pHeaderRow = $pParser.ReadFields() | ForEach-Object { $_.Trim().ToLower() }
     $pHeader = $pHeaderRow | ForEach-Object { $_.Trim().ToLower() }
-	
+
     function PCol([string]$name) {
         $i = [array]::IndexOf($pHeader, $name)
         if ($i -lt 0) { throw "Required column '$name' not found." }
@@ -112,16 +112,19 @@ if (-not (Test-Path $finalPriority)) {
     $pIdxName = PCol "station_name"
     $pIdxLon = PCol "lon"
     $pIdxLat = PCol "lat"
+    $pIdxStatus = PCol "e_status"
 
     while (-not $pParser.EndOfData) {
         $pFields = $pParser.ReadFields()
         $pCd = $pFields[$pIdxCd].Trim()
         if ($pCd) {
             $priorityMap[$pCd] = [PSCustomObject]@{
+                station_cd = $pCd
                 station_g_cd = if ($pIdxGcd -ge 0) { $pFields[$pIdxGcd].Trim() } else { "" }
                 station_name = if ($pIdxName -ge 0) { $pFields[$pIdxName].Trim() } else { "" }
                 lon = if ($pIdxLon -ge 0) { $pFields[$pIdxLon].Trim() } else { "" }
                 lat = if ($pIdxLat -ge 0) { $pFields[$pIdxLat].Trim() } else { "" }
+                status = if ($pIdxStatus -ge 0) { $pFields[$pIdxStatus].Trim() } else { "" }
             }
         }
     }
@@ -140,11 +143,12 @@ foreach ($rowObj in $allRows) {
         if (-not [string]::IsNullOrWhiteSpace($patch.station_name)) { $rowObj.station_name = $patch.station_name }
         if (-not [string]::IsNullOrWhiteSpace($patch.lon)) { $rowObj.lon = $patch.lon }
         if (-not [string]::IsNullOrWhiteSpace($patch.lat)) { $rowObj.lat = $patch.lat }
+        if (-not [string]::IsNullOrWhiteSpace($patch.status)) { $rowObj.status = $patch.status }
     }
 }
 
 # ── 5. Grouping and Merging ───────────────────────────────────────
-$groups = $allRows | Group-Object -Property station_g_cd
+$groups = $allRows | Where-Object { $_.status -ne '9' } | Group-Object -Property station_g_cd
 
 $lats = New-Object System.Collections.Generic.List[float]
 $lons = New-Object System.Collections.Generic.List[float]
@@ -202,14 +206,16 @@ $ms = [System.IO.MemoryStream]::new($buffer)
 $bw = [System.IO.BinaryWriter]::new($ms)
 # csv
 $sb = [System.Text.StringBuilder]::new()
-
 # Header for the readable CSV format
 [void]$sb.AppendLine("station_g_cd,station_name,lat,lon,coslatrad")
 
+Write-Host "lat,lon区"
 # lat区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([float]$lats[$i]) }
 # lon区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([float]$lons[$i]) }
+Write-Host "lat,lon区完了"
+Write-Host "coslatrad区"
 # coslatrad区 (cos(lat * pi/180))
 $DEG_TO_RAD = [math]::PI / 180.0
 for ($i = 0; $i -lt $count; $i++) {
@@ -220,20 +226,35 @@ for ($i = 0; $i -lt $count; $i++) {
     $line = "{0},{1},{2},{3}" -f $nameStrings[$i], $lats[$i], $lons[$i], $cosLatRad
     [void]$sb.AppendLine($line)
 }
+Write-Host "coslatrad区完了"
+Write-Host "offset区"
 # name offset区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([uint32]$offsets[$i]) }
+Write-Host "offset区完了"
+Write-Host "name区"
 # name data区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write($nameBytes[$i]) }
+Write-Host "name区完了"
+Write-Host "校验区"
 # 尾部
 $bw.Write([uint32]$count)
 $bw.Write([uint32]$date)
+Write-Host "校验区完了"
 
 # ── 4. Write output ──────────────────────────────────────────────
+Write-Host "Write output"
 $bw.Flush()
 $outPath = Join-Path (Get-Location) "station_data.bin"
 [System.IO.File]::WriteAllBytes($outPath, $buffer)
+Write-Host "Write output完了"
+
+# ── 5. Write readable ──────────────────────────────────────────────
+Write-Host "Write readable"
 $outCsvPath = Join-Path (Get-Location) "station_readable.csv"
 [System.IO.File]::WriteAllText($outCsvPath, $sb.ToString(), [System.Text.Encoding]::UTF8)
+Write-Host "Write readable完了"
+
+# ── 6. Console write result ──────────────────────────────────────────────
 $kb1 = [math]::Round((New-Object System.IO.FileInfo($outPath)).Length / 1024, 1)
 $kb2 = [math]::Round((New-Object System.IO.FileInfo($outCsvPath)).Length / 1024, 1)
 Write-Host "Written   : $outPath ($kb1 KB) $outCsvPath ($kb2 KB)"
