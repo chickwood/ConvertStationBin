@@ -84,6 +84,7 @@ Write-Host "Raw Rows  : $($allMap.Count)"
 
 # ── 3. Patch CSV (Second Independent Read) ───────────────
 $patchMap = @{}
+$pDate = [uint32]0
 
 # ── 路径健壮性处理 ──────────────────────────────────────────────
 $finalPatchPath = [System.IO.Path]::GetFullPath($PatchCsvPath)
@@ -94,6 +95,11 @@ if (-not (Test-Path $finalPatchPath)) {
 if (-not (Test-Path $finalPatchPath)) {
     Write-Warning "无修订 CSV 文件: $PatchCsvPath (尝试路径: $finalPatchPath)`n忽略修订 CSV 文件继续处理或使用 -PatchCsvPath 参数指定文件"
 } else {
+    try {
+        $pDate = [uint32](Get-Item -LiteralPath $finalPatchPath).LastWriteTime.ToString('yyyyMMdd')
+    } catch {
+        $pDate = [uint32]0
+    }
     $pParser = New-Object Microsoft.VisualBasic.FileIO.TextFieldParser($finalPatchPath, [System.Text.Encoding]::UTF8)
     $pParser.TextFieldType = [Microsoft.VisualBasic.FileIO.FieldType]::Delimited
     $pParser.SetDelimiters(",")
@@ -319,6 +325,7 @@ Write-Host "Root      : $root ($($treeRoot.station_g_cd))"
 #   [uint32  mCount      ]   4 bytes
 #   [uint32  count       ]   4 bytes
 #   [uint32  date        ]   4 bytes
+#   [uint32  pDate   ]   4 bytes
 
 # Precompute name offsets
 $nameBytes = [byte[][]]::new($count)
@@ -332,7 +339,7 @@ for ($i = 0; $i -lt $count; $i++) {
 $totalNameBytes = $currentNamePos
 
 # bin
-$totalSize = (5 * 8 * $count) + (2 * 4 * $mCount) + (4 * $count) + $totalNameBytes + 16
+$totalSize = (5 * 8 * $count) + (2 * 4 * $mCount) + (4 * $count) + $totalNameBytes + 20
 $buffer = [byte[]]::new($totalSize)
 $ms = [System.IO.MemoryStream]::new($buffer)
 $bw = [System.IO.BinaryWriter]::new($ms)
@@ -383,6 +390,7 @@ $bw.Write([uint32]$root)
 $bw.Write([uint32]$mCount)
 $bw.Write([uint32]$count)
 $bw.Write([uint32]$date)
+$bw.Write([uint32]$pDate)
 Write-Host "校验区完了"
 
 # ── 9. Write output ──────────────────────────────────────────────
