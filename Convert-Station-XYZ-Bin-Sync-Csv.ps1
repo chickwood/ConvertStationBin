@@ -319,6 +319,7 @@ Write-Host "Root      : $root ($($treeRoot.station_g_cd))"
 #   [float64 vz   * count]   vz   区
 #   [uint32  left * mCount]  leftChildIndex  区 (non-leaf only)
 #   [uint32  right* mCount]  rightChildIndex 区 (non-leaf only)
+#   [uint32  gcd  * count]   gcd 区
 #   [uint32  off  * count]   name offset 区
 #   [uint8   ...         ]   name data 区  (variable)
 #   [uint32  root   ]   4 bytes
@@ -326,20 +327,21 @@ Write-Host "Root      : $root ($($treeRoot.station_g_cd))"
 #   [uint32  count       ]   4 bytes
 #   [uint32  date        ]   4 bytes
 #   [uint32  pDate   ]   4 bytes
+#   [uint8   "v2"   ]   2 bytes
 
 # Precompute name offsets
 $nameBytes = [byte[][]]::new($count)
 $offsets = [uint32[]]::new($count)
 $currentNamePos = [uint32]0
 for ($i = 0; $i -lt $count; $i++) {
-    $nameBytes[$i] = [System.Text.Encoding]::UTF8.GetBytes("$($finalNodes[$i].station_g_cd),$($finalNodes[$i].names)")
+    $nameBytes[$i] = [System.Text.Encoding]::UTF8.GetBytes($finalNodes[$i].names)
     $offsets[$i] = $currentNamePos
     $currentNamePos += $nameBytes[$i].Length
 }
 $totalNameBytes = $currentNamePos
 
 # bin
-$totalSize = (5 * 8 * $count) + (2 * 4 * $mCount) + (4 * $count) + $totalNameBytes + 20
+$totalSize = (5 * 8 * $count) + (2 * 4 * $mCount) + (2 * 4 * $count) + $totalNameBytes + 22
 $buffer = [byte[]]::new($totalSize)
 $ms = [System.IO.MemoryStream]::new($buffer)
 $bw = [System.IO.BinaryWriter]::new($ms)
@@ -376,6 +378,10 @@ for ($i = 0; $i -lt $mCount; $i++) {
     $bw.Write($idx)
 }
 Write-Host "right区完了"
+Write-Host "gcd区"
+# gcd区
+for ($i = 0; $i -lt $count; $i++) { $bw.Write([uint32]::Parse($finalNodes[$i].station_g_cd)) }
+Write-Host "gcd区完了"
 Write-Host "offset区"
 # name offset区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([uint32]$offsets[$i]) }
@@ -391,6 +397,8 @@ $bw.Write([uint32]$mCount)
 $bw.Write([uint32]$count)
 $bw.Write([uint32]$date)
 $bw.Write([uint32]$pDate)
+$bw.Write([byte]0x76)
+$bw.Write([byte]0x32)
 Write-Host "校验区完了"
 
 # ── 9. Write output ──────────────────────────────────────────────

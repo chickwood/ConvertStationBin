@@ -34,14 +34,24 @@ $bytes = [System.IO.File]::ReadAllBytes($finalPath)
 $totalLen = $bytes.Length
 
 # ── 1. 解析尾部信息获取总数 ──────────────────────────────────
-# 倒数第 16-13 字节是 root (uint32)
-$root = [BitConverter]::ToUInt32($bytes, $totalLen - 16)
-# 倒数第 12-9 字节是 mCount (uint32)
-$mCount = [BitConverter]::ToUInt32($bytes, $totalLen - 12)
-# 倒数第 8-5 字节是 Count (uint32)
-$count = [BitConverter]::ToUInt32($bytes, $totalLen - 8)
-# 倒数第 4-1 字节是 Date (uint32)
-$date  = [BitConverter]::ToUInt32($bytes, $totalLen - 4)
+# 末尾 2 字节为 ASCII "v2" 时按 v2 布局解析，否则按旧布局解析
+$isV2 = ($totalLen -ge 2 -and $bytes[$totalLen - 2] -eq 0x76 -and $bytes[$totalLen - 1] -eq 0x32)
+
+if ($isV2) {
+    # 尾部 22 字节: root(4) mCount(4) count(4) date(4) pDate(4) "v2"(2)
+    $root   = [BitConverter]::ToUInt32($bytes, $totalLen - 22)
+    $mCount = [BitConverter]::ToUInt32($bytes, $totalLen - 18)
+    $count  = [BitConverter]::ToUInt32($bytes, $totalLen - 14)
+    $date   = [BitConverter]::ToUInt32($bytes, $totalLen - 10)
+    $pDate  = [BitConverter]::ToUInt32($bytes, $totalLen - 6)
+} else {
+    # 旧布局尾部 20 字节: root(4) mCount(4) count(4) date(4) pDate(4)
+    $root   = [BitConverter]::ToUInt32($bytes, $totalLen - 20)
+    $mCount = [BitConverter]::ToUInt32($bytes, $totalLen - 16)
+    $count  = [BitConverter]::ToUInt32($bytes, $totalLen - 12)
+    $date   = [BitConverter]::ToUInt32($bytes, $totalLen - 8)
+    $pDate  = [BitConverter]::ToUInt32($bytes, $totalLen - 4)
+}
 
 if ($Index -lt 0 -or $Index -ge $count) {
     Write-Error "索引超出范围。有效范围: 0 到 $($count - 1)"
@@ -51,7 +61,13 @@ if ($Index -lt 0 -or $Index -ge $count) {
 }
 
 Write-Host "File Path : $finalPath" -ForegroundColor Gray
+if ($isV2) {
+    Write-Host "Version   : v2"
+}
 Write-Host "File Date : $date"
+if ($pDate -ne 0) {
+    Write-Host "Patch Date: $pDate"
+}
 Write-Host "Total     : $count stations"
 Write-Host "Non Leaf  : $mCount stations"
 Write-Host "Root      : $root"
@@ -65,9 +81,15 @@ $yBase      = $count * 24
 $zBase      = $count * 32
 $lBase      = $count * 40
 $rBase      = $count * 40 + $mCount * 4
-$offsetBase = $count * 40 + $mCount * 8
-$nameDataBase = $count * 44 + $mCount * 8
-
+if ($isV2) {
+    # v2: left/right 之后依次是 gcd(count)、offset(count)、name data
+    $gcdBase      = $count * 40 + $mCount * 8
+    $offsetBase   = $count * 44 + $mCount * 8
+    $nameDataBase = $count * 48 + $mCount * 8
+} else {
+    $offsetBase   = $count * 40 + $mCount * 8
+    $nameDataBase = $count * 44 + $mCount * 8
+}
 # ── 3. 提取指定索引的数据 ────────────────────────────────────
 $fieldOffset = $Index * 8
 
@@ -88,23 +110,47 @@ $nameStartRel = [BitConverter]::ToUInt32($bytes, $offsetBase + $Index * 4)
 if ($Index -lt $count - 1) {
     $nameEndRel = [BitConverter]::ToUInt32($bytes, $offsetBase + $Index * 4 + 4)
 } else {
-    # 减 8 是因为文件末尾有 8 字节的 count 和 date
-    $nameEndRel = $totalLen - $nameDataBase - 8
+    if ($isV2) {
+        # v2 末尾为 22 字节尾部
+        $nameEndRel = $totalLen - $nameDataBase - 22
+    } else {
+        # 旧布局：末尾为 20 字节尾部
+        $nameEndRel = $totalLen - $nameDataBase - 20
+    }
 }
 
 $nameLen = $nameEndRel - $nameStartRel
 $nameStr = [System.Text.Encoding]::UTF8.GetString($bytes, $nameDataBase + $nameStartRel, $nameLen)
 
 # ── 4. 输出结果 ──────────────────────────────────────────────
-[PSCustomObject]@{
-    Index    = $Index
-    GCD_Name = $nameStr
-    Lat      = $lat
-    Lon      = $lon
-    X        = $x
-    Y        = $y
-    Z        = $z
-    Left     = $l
-    Right    = $r
-    IsLeaf   = $isLeaf
-} | Format-List
+if ($isV2) {
+    # v2: gcd 独立存于 uint32 区，names 区只含站名
+    $gcd = [BitConverter]::ToUInt32($bytes, $gcdBase + $Index * 4)
+    [PSCustomObject]@{
+        Index    = $Index
+        GCD      = $gcd
+        Name     = $nameStr
+        Lat      = $lat
+        Lon      = $lon
+        X        = $x
+        Y        = $y
+        Z        = $z
+        Left     = $l
+        Right    = $r
+        IsLeaf   = $isLeaf
+    } | Format-List
+} else {
+    # 旧布局: 名称为 "gcd,站名" 拼接串
+    [PSCustomObject]@{
+        Index    = $Index
+        GCD_Name = $nameStr
+        Lat      = $lat
+        Lon      = $lon
+        X        = $x
+        Y        = $y
+        Z        = $z
+        Left     = $l
+        Right    = $r
+        IsLeaf   = $isLeaf
+    } | Format-List
+}
