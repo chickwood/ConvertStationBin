@@ -276,6 +276,10 @@ while ($stkNodes.Count -gt 0) {
 [array]$internalNodes = @($nodeList | Where-Object { $_.isLeaf -eq $false })
 [array]$leafNodes = @($nodeList | Where-Object { $_.isLeaf -eq $true })
 
+# 组内按 gcd 升序分配索引
+[array]$internalNodes = @($internalNodes | Sort-Object -Property { [long]$_.station_g_cd })
+[array]$leafNodes = @($leafNodes | Sort-Object -Property { [long]$_.station_g_cd })
+
 $mCount = $internalNodes.Count
 $lCount = $leafNodes.Count
 $nCount = $mCount + $lCount
