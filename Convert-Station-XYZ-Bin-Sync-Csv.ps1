@@ -386,15 +386,15 @@ Write-Host "gcd区"
 # gcd区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([uint32]::Parse($finalNodes[$i].station_g_cd)) }
 Write-Host "gcd区完了"
-Write-Host "offset区"
+Write-Host "name offset区"
 # name offset区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write([uint32]$offsets[$i]) }
-Write-Host "offset区完了"
-Write-Host "name区"
+Write-Host "name offset区完了"
+Write-Host "name data区"
 # name data区
 for ($i = 0; $i -lt $count; $i++) { $bw.Write($nameBytes[$i]) }
-Write-Host "name区完了"
-Write-Host "校验区"
+Write-Host "name data区完了"
+Write-Host "校验区(元数据区)"
 # 尾部
 $bw.Write([uint32]$root)
 $bw.Write([uint32]$mCount)
@@ -403,7 +403,7 @@ $bw.Write([uint32]$date)
 $bw.Write([uint32]$pDate)
 $bw.Write([byte]0x76)
 $bw.Write([byte]0x32)
-Write-Host "校验区完了"
+Write-Host "校验区(元数据区)完了"
 
 # ── 9. Write output ──────────────────────────────────────────────
 Write-Host "Write output"
